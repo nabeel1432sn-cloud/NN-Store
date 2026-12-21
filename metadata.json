@@ -1,0 +1,6 @@
+{
+  "name": "Marlowe Menswear",
+  "description": "Pre-launch premium menswear storefront with AI product finder, interest tracking, and demand analytics dashboard.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
