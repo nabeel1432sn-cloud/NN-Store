@@ -21,6 +21,16 @@ import type {
 const HERO_IMAGE = '/src/assets/images/hero_menswear_editorial_1797857759214.jpg';
 const SHOPPER_ID_STORAGE_KEY = 'nnstore_shopper_id';
 
+async function safeReadJson<T = Record<string, unknown>>(res: Response): Promise<T | null> {
+  try {
+    const contentType = res.headers.get('content-type') || '';
+    if (!contentType.includes('application/json')) return null;
+    return (await res.json()) as T;
+  } catch {
+    return null;
+  }
+}
+
 function getOrCreateShopperId(): string {
   try {
     const existing = window.localStorage.getItem(SHOPPER_ID_STORAGE_KEY);
@@ -84,11 +94,12 @@ export default function App() {
         fetch('/api/interests'),
       ]);
       if (catalogRes.ok) {
-        const catalogData = (await catalogRes.json()) as CatalogApiResponse;
-        applyCatalogSnapshot(catalogData);
+        const catalogData = await safeReadJson<CatalogApiResponse>(catalogRes);
+        if (catalogData) applyCatalogSnapshot(catalogData);
       }
       if (!interestsRes.ok) throw new Error('Unable to load demand records.');
-      const data = (await interestsRes.json()) as InterestsApiResponse;
+      const data = await safeReadJson<InterestsApiResponse>(interestsRes);
+      if (!data) throw new Error('Server returned an unexpected response.');
       setRecords(data.records);
       setSummary(data.summary);
     } catch {
@@ -168,9 +179,9 @@ export default function App() {
           }),
         });
 
-        const data = await res.json();
-        if (!res.ok) {
-          throw new Error(data?.error || 'Could not record your interest.');
+        const data = await safeReadJson<RegisterInterestResult & { error?: string }>(res);
+        if (!res.ok || !data) {
+          throw new Error(data?.error || 'Could not record your interest. Make sure the API is running.');
         }
 
         const result = data as RegisterInterestResult;
@@ -200,12 +211,17 @@ export default function App() {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ name }),
         });
-        const data = await res.json();
-        if (!res.ok) {
+        const data = await safeReadJson<{
+          error?: string;
+          message: string;
+          catalog: CatalogApiResponse;
+          summary: DashboardSummary;
+        }>(res);
+        if (!res.ok || !data) {
           return { ok: false, message: data?.error || 'Could not add category.' };
         }
-        applyCatalogSnapshot(data.catalog as CatalogApiResponse);
-        setSummary(data.summary as DashboardSummary);
+        applyCatalogSnapshot(data.catalog);
+        setSummary(data.summary);
         showToast('saved', data.message);
         return { ok: true, message: data.message };
       } catch {
@@ -221,12 +237,17 @@ export default function App() {
         const res = await fetch(`/api/catalog/categories/${encodeURIComponent(name)}`, {
           method: 'DELETE',
         });
-        const data = await res.json();
-        if (!res.ok) {
+        const data = await safeReadJson<{
+          error?: string;
+          message: string;
+          catalog: CatalogApiResponse;
+          summary: DashboardSummary;
+        }>(res);
+        if (!res.ok || !data) {
           return { ok: false, message: data?.error || 'Could not remove category.' };
         }
-        applyCatalogSnapshot(data.catalog as CatalogApiResponse);
-        setSummary(data.summary as DashboardSummary);
+        applyCatalogSnapshot(data.catalog);
+        setSummary(data.summary);
         showToast('info', data.message);
         return { ok: true, message: data.message };
       } catch {
@@ -244,12 +265,17 @@ export default function App() {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(input),
         });
-        const data = await res.json();
-        if (!res.ok) {
+        const data = await safeReadJson<{
+          error?: string;
+          message: string;
+          catalog: CatalogApiResponse;
+          summary: DashboardSummary;
+        }>(res);
+        if (!res.ok || !data) {
           return { ok: false, message: data?.error || 'Could not add product.' };
         }
-        applyCatalogSnapshot(data.catalog as CatalogApiResponse);
-        setSummary(data.summary as DashboardSummary);
+        applyCatalogSnapshot(data.catalog);
+        setSummary(data.summary);
         showToast('saved', data.message);
         return { ok: true, message: data.message };
       } catch {
@@ -265,12 +291,17 @@ export default function App() {
         const res = await fetch(`/api/catalog/products/${encodeURIComponent(productId)}`, {
           method: 'DELETE',
         });
-        const data = await res.json();
-        if (!res.ok) {
+        const data = await safeReadJson<{
+          error?: string;
+          message: string;
+          catalog: CatalogApiResponse;
+          summary: DashboardSummary;
+        }>(res);
+        if (!res.ok || !data) {
           return { ok: false, message: data?.error || 'Could not remove product.' };
         }
-        applyCatalogSnapshot(data.catalog as CatalogApiResponse);
-        setSummary(data.summary as DashboardSummary);
+        applyCatalogSnapshot(data.catalog);
+        setSummary(data.summary);
         setSelectedProduct((prev) => (prev?.id === productId ? null : prev));
         showToast('info', data.message);
         return { ok: true, message: data.message };
@@ -283,8 +314,8 @@ export default function App() {
 
   const handleSeedSample = useCallback(async () => {
     const res = await fetch('/api/interests/seed-sample', { method: 'POST' });
-    const data = await res.json();
-    if (!res.ok) {
+    const data = await safeReadJson<InterestsApiResponse & { error?: string }>(res);
+    if (!res.ok || !data) {
       showToast('error', data?.error || 'Unable to load sample data.');
       return;
     }
@@ -295,8 +326,8 @@ export default function App() {
 
   const handleClearSample = useCallback(async () => {
     const res = await fetch('/api/interests/sample', { method: 'DELETE' });
-    const data = await res.json();
-    if (!res.ok) {
+    const data = await safeReadJson<InterestsApiResponse & { error?: string }>(res);
+    if (!res.ok || !data) {
       showToast('error', data?.error || 'Unable to clear sample data.');
       return;
     }
@@ -307,8 +338,8 @@ export default function App() {
 
   const handleResetAll = useCallback(async () => {
     const res = await fetch('/api/interests/all', { method: 'DELETE' });
-    const data = await res.json();
-    if (!res.ok) {
+    const data = await safeReadJson<InterestsApiResponse & { error?: string }>(res);
+    if (!res.ok || !data) {
       showToast('error', data?.error || 'Unable to reset records.');
       return;
     }

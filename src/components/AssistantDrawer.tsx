@@ -102,8 +102,9 @@ export function AssistantDrawer({
         body: JSON.stringify({ query }),
       });
 
-      const data = await res.json();
-      if (!res.ok) {
+      const isJson = (res.headers.get('content-type') || '').includes('application/json');
+      const data = isJson ? ((await res.json()) as Partial<AssistantApiResponse> & { error?: string }) : null;
+      if (!res.ok || !data) {
         throw new Error(data?.error || 'Could not reach the product finder.');
       }
 
