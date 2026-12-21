@@ -1293,20 +1293,42 @@ Rules:
 - For "at least 1000" or "1000 and above", set minPrice: 1000, priceOperator: "gte".
 - Keep assistantNote brief (1 plain, warm, factual sentence). Never invent prices or items not in the catalog.`;
 
-      const interaction = await ai.interactions.create({
-        model: 'gemini-helium',
+      const requestParams = {
         input: `Shopper query: "${query}"`,
         system_instruction: systemInstruction,
         generation_config: {
-          thinking_level: 'minimal',
+          thinking_level: 'minimal' as const,
         },
         response_format: {
-          type: 'text',
-          mime_type: 'application/json',
+          type: 'text' as const,
+          mime_type: 'application/json' as const,
           schema: buildConstraintSchema(catalog.categories),
         },
         store: false,
-      });
+      };
+
+      const isTransientHighDemand = (error: unknown): boolean => {
+        const e = error as { status?: number; statusCode?: number; message?: string };
+        const code = e?.statusCode || e?.status;
+        return code === 503 || /high demand|UNAVAILABLE|overloaded/i.test(String(e?.message || ''));
+      };
+
+      let interaction;
+      try {
+        interaction = await ai.interactions.create({
+          model: 'gemini-helium',
+          ...requestParams,
+        });
+      } catch (primaryErr: unknown) {
+        if (!isTransientHighDemand(primaryErr)) {
+          throw primaryErr;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 600));
+        interaction = await ai.interactions.create({
+          model: 'gemini-3.5-flash-lite',
+          ...requestParams,
+        });
+      }
 
       const rawText = interaction.output_text?.trim();
       if (!rawText) {
@@ -1411,18 +1433,30 @@ Rules:
 
       if (status === 429 || /RESOURCE_EXHAUSTED/i.test(msg)) {
         res.status(429).json({
-          error: 'The AI product finder is temporarily rate limited. Please try again shortly.',
+          error:
+            'The AI product finder reached its temporary rate limit. Wait a few seconds and try again (or use a billing-enabled API key for higher quota).',
+        });
+        return;
+      }
+
+      if (status === 503 && /GEMINI_API_KEY/i.test(msg)) {
+        res.status(503).json({ error: msg });
+        return;
+      }
+
+      if (status === 503 || /high demand|UNAVAILABLE|overloaded/i.test(msg)) {
+        res.status(503).json({
+          error:
+            'The AI product finder is temporarily busy due to high demand. Please try again in a few seconds.',
         });
         return;
       }
 
       res.status(status >= 400 && status < 600 ? status : 500).json({
         error:
-          status === 503
+          status >= 400 && status < 500
             ? msg
-            : status >= 400 && status < 500
-              ? msg
-              : 'Unable to process your request with the product finder right now.',
+            : 'Unable to process your request with the product finder right now.',
       });
     }
   });
