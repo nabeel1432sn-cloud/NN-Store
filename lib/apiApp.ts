@@ -1316,7 +1316,7 @@ Rules:
       let interaction;
       try {
         interaction = await ai.interactions.create({
-          model: 'gemini-helium',
+          model: 'gemini-3.5-flash-lite',
           ...requestParams,
         });
       } catch (primaryErr: unknown) {
@@ -1325,7 +1325,7 @@ Rules:
         }
         await new Promise((resolve) => setTimeout(resolve, 600));
         interaction = await ai.interactions.create({
-          model: 'gemini-3.5-flash-lite',
+          model: 'gemini-helium',
           ...requestParams,
         });
       }
